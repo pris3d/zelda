@@ -230,42 +230,30 @@
       margin-bottom: auto;
     }
 
-    /* Cruceta (D-Pad) */
-    .dpad-container {
+    /* Palanca / Joystick estilo Neo Geo en lugar de la cruceta */
+    #joystick-base {
       width: 148px;
       height: 148px;
-      background: #a4a7b0;
+      background: radial-gradient(circle, rgba(130, 20, 20, 0.35) 0%, rgba(95, 15, 15, 0.55) 100%);
+      border: 3px solid rgba(110, 20, 20, 0.45);
       border-radius: 50%;
       position: relative;
-      box-shadow: inset 0 4px 8px rgba(0, 0, 0, 0.2);
       display: flex;
       justify-content: center;
       align-items: center;
+      box-shadow: inset 0 4px 10px rgba(0, 0, 0, 0.35);
     }
 
-    .dpad-btn {
-      position: absolute;
-      background: #3d3f45;
-      border: 2px solid #222326;
-    }
-
-    .dpad-btn.active {
-      background: #1a1b1f;
-    }
-
-    #btn-up    { top: 8px; left: 50%; transform: translateX(-50%); width: 44px; height: 50px; border-radius: 8px 8px 0 0; border-bottom: none; }
-    #btn-down  { bottom: 8px; left: 50%; transform: translateX(-50%); width: 44px; height: 50px; border-radius: 0 0 8px 8px; border-top: none; }
-    #btn-left  { left: 8px; top: 50%; transform: translateY(-50%); width: 50px; height: 44px; border-radius: 8px 0 0 8px; border-right: none; }
-    #btn-right { right: 8px; top: 50%; transform: translateY(-50%); width: 50px; height: 44px; border-radius: 0 8px 8px 0; border-left: none; }
-
-    .dpad-center {
-      width: 44px;
-      height: 44px;
-      background: #3d3f45;
+    #joystick-stick {
+      width: 66px;
+      height: 66px;
+      background: radial-gradient(circle at 35% 35%, #b82525, #6e1111);
+      border: 2px solid #4a0a0a;
       border-radius: 50%;
-      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.45);
-      z-index: 2;
+      position: absolute;
+      box-shadow: 0 5px 10px rgba(0, 0, 0, 0.45);
       pointer-events: none;
+      transition: transform 0.05s ease-out;
     }
 
     /* Botones X, A, B, Y de 4 colores */
@@ -356,12 +344,9 @@
       </div>
 
       <div class="main-controls">
-        <div class="dpad-container">
-          <div id="btn-up" class="dpad-btn" data-btn="4"></div>
-          <div id="btn-down" class="dpad-btn" data-btn="5"></div>
-          <div id="btn-left" class="dpad-btn" data-btn="6"></div>
-          <div id="btn-right" class="dpad-btn" data-btn="7"></div>
-          <div class="dpad-center"></div>
+        <!-- Palanca analógica táctil -->
+        <div id="joystick-base">
+          <div id="joystick-stick"></div>
         </div>
 
         <div class="abxy-container">
@@ -388,6 +373,94 @@
       }
     }
 
+    // Lógica de la palanca (Joystick) multitáctil
+    const joyBase = document.getElementById('joystick-base');
+    const joyStick = document.getElementById('joystick-stick');
+    let joyTouchId = null;
+    const joyState = { 4: false, 5: false, 6: false, 7: false };
+
+    function updateJoystick(clientX, clientY) {
+      const rect = joyBase.getBoundingClientRect();
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+      const maxRadius = rect.width * 0.32;
+
+      let dx = clientX - centerX;
+      let dy = clientY - centerY;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist > maxRadius) {
+        dx = (dx / dist) * maxRadius;
+        dy = (dy / dist) * maxRadius;
+      }
+
+      joyStick.style.transition = 'none';
+      joyStick.style.transform = `translate(${dx}px, ${dy}px)`;
+
+      // Zona muerta del 25% para evitar movimientos accidentales
+      const deadzone = maxRadius * 0.25;
+      const nextState = {
+        4: dy < -deadzone, // Arriba
+        5: dy > deadzone,  // Abajo
+        6: dx < -deadzone, // Izquierda
+        7: dx > deadzone   // Derecha
+      };
+
+      [4, 5, 6, 7].forEach(function (code) {
+        if (nextState[code] !== joyState[code]) {
+          joyState[code] = nextState[code];
+          sendInput(code, nextState[code]);
+        }
+      });
+    }
+
+    function resetJoystick() {
+      joyTouchId = null;
+      joyStick.style.transition = 'transform 0.12s ease-out';
+      joyStick.style.transform = 'translate(0px, 0px)';
+      [4, 5, 6, 7].forEach(function (code) {
+        if (joyState[code]) {
+          joyState[code] = false;
+          sendInput(code, false);
+        }
+      });
+    }
+
+    joyBase.addEventListener('touchstart', function (e) {
+      e.preventDefault();
+      if (joyTouchId === null && e.changedTouches.length > 0) {
+        const touch = e.changedTouches[0];
+        joyTouchId = touch.identifier;
+        updateJoystick(touch.clientX, touch.clientY);
+      }
+    }, { passive: false });
+
+    joyBase.addEventListener('touchmove', function (e) {
+      e.preventDefault();
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === joyTouchId) {
+          updateJoystick(e.changedTouches[i].clientX, e.changedTouches[i].clientY);
+          break;
+        }
+      }
+    }, { passive: false });
+
+    joyBase.addEventListener('touchend', function (e) {
+      e.preventDefault();
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === joyTouchId) {
+          resetJoystick();
+          break;
+        }
+      }
+    }, { passive: false });
+
+    joyBase.addEventListener('touchcancel', function (e) {
+      e.preventDefault();
+      resetJoystick();
+    }, { passive: false });
+
+    // Lógica de los botones L, R, SELECT, START y ABXY
     document.querySelectorAll('[data-btn]').forEach(function (el) {
       const code = parseInt(el.getAttribute('data-btn'), 10);
 
@@ -445,7 +518,7 @@
 
       window.EJS_player = '#game';
       window.EJS_core = 'snes';
-      window.EJS_gameUrl = 'zelda.sfc'; // Cambia esto por el nombre exacto de tu ROM
+      window.EJS_gameUrl = 'zelda.smc'; // Cambia esto por el nombre exacto de tu ROM
       window.EJS_pathtodata = 'https://cdn.emulatorjs.org/stable/data/';
       window.EJS_startOnLoaded = true;
       window.EJS_language = 'es-ES';
